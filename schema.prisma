@@ -1,0 +1,247 @@
+// Prisma schema para Pay&Gift – RewardPay
+// Basado en los controladores compilados existentes en dist/**
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CLIENTE_NORMAL
+  NEGOCIO_ADMIN
+  NEGOCIO_EMPLEADO
+  ADMIN
+}
+
+enum MembershipTypeUsuario {
+  GRATIS
+  BASICO
+  ESTANDAR
+  PREMIUM
+}
+
+enum MembershipTypeNegocio {
+  GRATIS
+  PRO
+  PREMIUM
+  ENTERPRISE
+}
+
+enum TransactionTipo {
+  PAGO
+  ENVIO
+  RECARGA
+  RETIRO
+}
+
+enum TransactionStatus {
+  PENDIENTE
+  COMPLETADA
+  FALLIDA
+}
+
+enum GiftStatus {
+  ACTIVO
+  VALIDADO
+  EXPIRADO
+}
+
+model User {
+  id               String        @id @default(cuid())
+  email            String        @unique
+  password         String
+  nombre           String
+  telefono         String? 
+  foto             String?
+  role             UserRole      @default(CLIENTE_NORMAL)
+  payGiftId        String        @unique
+  qrCode           String?
+  membershipType   MembershipTypeUsuario @default(GRATIS)
+  stripeCustomerId String?
+  paymentMethodId  String?
+  saldoDisponible  Float         @default(0)
+  puntosTotales    Int           @default(0)
+
+  // Relaciones
+  business         Business?
+  giftProgress     GiftProgress[]
+  gifts            Gift[]
+  transactions     Transaction[]
+  virtualCards     VirtualCard[]
+  sentMessages     Message[]     @relation("sentMessages")
+  receivedMessages Message[]     @relation("receivedMessages")
+  chatMessages     ChatMessage[]
+  follows          BusinessFollow[]
+  validatedGifts   Gift[]        @relation("validatedByUser")
+  notifications    Notification[]
+
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+}
+
+model Business {
+  id                String                 @id @default(cuid())
+  userId            String                 @unique
+  nombre            String
+  categoria         String
+  logo              String?
+  portada           String?
+  descripcion       String?
+  payGiftId         String                 @unique
+  membershipType    MembershipTypeNegocio  @default(GRATIS)
+  propinaPorcentaje Int                    @default(55)
+  ubicacion         String?
+  horario           String?
+
+  user        User           @relation(fields: [userId], references: [id])
+  giftRules   GiftRule[]
+  transactions Transaction[]
+  followers   BusinessFollow[]
+
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+model GiftRule {
+  id               String      @id @default(cuid())
+  businessId       String
+  nombre           String
+  descripcion      String?
+  tipo             String      // ej. "DESCUENTO", "PRODUCTO", etc.
+  valor            Float
+  montoTotal       Float?
+  numeroCompras    Int?
+  puntosNecesarios Int?
+  tiempoLimite     Int?        // días
+  activo           Boolean     @default(true)
+
+  business Business      @relation(fields: [businessId], references: [id])
+  progress GiftProgress[]
+  gifts    Gift[]
+
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+}
+
+model GiftProgress {
+  userId       String
+  giftRuleId   String
+  montoAcumulado    Float   @default(0)
+  comprasAcumuladas Int     @default(0)
+  puntosAcumulados  Int     @default(0)
+
+  user     User     @relation(fields: [userId], references: [id])
+  giftRule GiftRule @relation(fields: [giftRuleId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, giftRuleId])
+}
+
+model Gift {
+  id          String      @id @default(cuid())
+  userId      String
+  giftRuleId  String
+  status      GiftStatus  @default(ACTIVO)
+  ticketQR    String
+  expiraAt    DateTime?
+  validadoPor String?
+  validadoAt  DateTime?
+
+  user       User     @relation(fields: [userId], references: [id])
+  giftRule   GiftRule @relation(fields: [giftRuleId], references: [id])
+  validadoBy User?    @relation("validatedByUser", fields: [validadoPor], references: [id])
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model VirtualCard {
+  id        String   @id @default(cuid())
+  userId    String
+  nombre    String
+  texto     String?
+  color     String   @default("#3B82F6")
+  emoji     String?
+  qrCode    String
+  activo    Boolean  @default(true)
+
+  user      User     @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Transaction {
+  id               String             @id @default(cuid())
+  userId           String
+  businessId       String?
+  tipo             TransactionTipo
+  status           TransactionStatus  @default(COMPLETADA)
+  monto            Float
+  comision         Float              @default(0)
+  propina          Float              @default(0)
+  comisionPropina  Float              @default(0)
+  puntosGanados    Int                @default(0)
+  stripePaymentId  String?
+
+  user      User      @relation(fields: [userId], references: [id])
+  business  Business? @relation(fields: [businessId], references: [id])
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Message {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  contenido  String
+
+  sender   User @relation("sentMessages", fields: [senderId], references: [id])
+  receiver User @relation("receivedMessages", fields: [receiverId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  userId    String
+  esIA      Boolean  @default(false)
+  contenido String
+
+  user      User     @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+model BusinessFollow {
+  userId     String
+  businessId String
+
+  user     User     @relation(fields: [userId], references: [id])
+  business Business @relation(fields: [businessId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@id([userId, businessId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  titulo    String
+  mensaje   String
+  leida     Boolean  @default(false)
+
+  user      User     @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+
